@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import bcrypt from 'bcryptjs';
 import { supabaseAdmin } from '../lib/supabase.js';
+import { authenticateUser } from '../lib/authenticateUser.js';
 import { signAccessToken, signRefreshToken, verifyToken, cookieOptions } from '../lib/jwt.js';
 import { sendOTPEmail, generateOTP } from '../lib/email.js';
 import { requireAuth } from '../middleware/auth.js';
@@ -66,16 +67,8 @@ export function createAuthRoutes() {
         try {
             const { email, password } = req.validated;
 
-            const { data: user, error } = await supabaseAdmin
-                .from('users')
-                .select('id, email, name, password_hash')
-                .eq('email', email.toLowerCase())
-                .single();
-
-            if (error || !user) return res.status(401).json({ error: 'Invalid email or password' });
-
-            const valid = await bcrypt.compare(password, user.password_hash);
-            if (!valid) return res.status(401).json({ error: 'Invalid email or password' });
+            const user = await authenticateUser(email, password);
+            if (!user) return res.status(401).json({ error: 'Invalid email or password' });
 
             setAuthCookies(res, user.id, user.email, user.name);
 

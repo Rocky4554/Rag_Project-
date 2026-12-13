@@ -20,6 +20,7 @@ import { createSummaryRoutes } from './routes/summary.js';
 import { createTokenRoutes } from './routes/tokens.js';
 import { createInterviewRoutes } from './routes/interview.js';
 import { createAuthRoutes } from './routes/auth.js';
+import { createMcpAuthRoutes } from './mcp_auth/index.js';
 import { createHistoryRoutes } from './routes/history.js';
 import { createSessionRoutes } from './routes/session.js';
 import { createConversationalAiRoutes } from './routes/conversationalAI.js';
@@ -227,6 +228,9 @@ async function startServer() {
 
     // ── Routes with rate limiters ────────────────────────────────
     const deps = { sessionCache, activeAgents, activeVoiceAgents: activeConversationalAgents, clientReadyResolvers, io, upload, interviewAgent };
+
+    app.use('/oauth', authLimiter);
+    app.use(createMcpAuthRoutes());
 
     app.use('/api/auth', authLimiter);
     app.use('/api', createAuthRoutes());
