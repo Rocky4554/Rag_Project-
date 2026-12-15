@@ -230,7 +230,7 @@ async function startServer() {
     const deps = { sessionCache, activeAgents, activeVoiceAgents: activeConversationalAgents, clientReadyResolvers, io, upload, interviewAgent };
 
     app.use('/oauth', authLimiter);
-    app.use(createMcpAuthRoutes());
+    app.use(createMcpAuthRoutes({ allowedOrigins }));
 
     app.use('/api/auth', authLimiter);
     app.use('/api', createAuthRoutes());

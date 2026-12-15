@@ -1,6 +1,6 @@
 import { Router, urlencoded } from 'express';
 import crypto from 'crypto';
-import { authenticateUser } from '../lib/authenticateUser.js';
+import { requireAuth } from '../middleware/auth.js';
 import { signAccessToken, verifyToken } from '../lib/jwt.js';
 import { authLog } from '../lib/logger.js';
 
@@ -9,8 +9,11 @@ import { authLog } from '../lib/logger.js';
  * Users are rag_project's own users. Endpoints:
  *   GET  /.well-known/oauth-authorization-server   RFC 8414 metadata
  *   POST /oauth/register                           RFC 7591 dynamic client registration
- *   GET  /oauth/authorize                          auth code + PKCE (S256), renders the login form
- *   POST /oauth/login                              checks email/password, redirects back with a code
+ *   GET  /oauth/authorize                          validates the request, then redirects to the frontend page
+ *                                                  ${FRONTEND_URL}/mcp/authorize?txn=... (real login + Allow/Deny UI)
+ *   GET  /oauth/txn?txn=                           client name + redirect host for that page to display
+ *   POST /oauth/consent                            JSON {txn, decision}, user from the web session cookie;
+ *                                                  returns {redirect} (code on allow, access_denied on deny)
  *   POST /oauth/token                              code -> access token (PKCE verified)
  *   POST /oauth/introspect                         RFC 7662, called by the MCP server
  *
@@ -21,6 +24,7 @@ import { authLog } from '../lib/logger.js';
 const PORT = process.env.PORT || 3000;
 const ISSUER = process.env.MCP_AUTH_ISSUER || `http://localhost:${PORT}`;
 const RESOURCE = process.env.MCP_RESOURCE_URL || 'http://localhost:8001/mcp';
+const FRONTEND_URL = (process.env.FRONTEND_URL || 'http://localhost:3000').replace(/\/$/, '');
 const SCOPE = 'rag';
 const TOKEN_TTL_S = 3600;
 const CODE_TTL_MS = 5 * 60 * 1000;
@@ -44,7 +48,6 @@ setInterval(() => {
 
 const form = urlencoded({ extended: false });
 const b64url = (buf) => buf.toString('base64url');
-const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const sameString = (a, b) => {
     const x = Buffer.from(String(a)), y = Buffer.from(String(b));
     return x.length === y.length && crypto.timingSafeEqual(x, y);
@@ -58,20 +61,7 @@ function redirectWith(redirectUri, params) {
     return url.toString();
 }
 
-function loginPage(txn, clientName, error) {
-    return `<!DOCTYPE html><html><head><title>Sign in</title></head>
-<body style="font-family:sans-serif;max-width:360px;margin:60px auto">
-<h2>Sign in to AnswerFlow</h2>
-<p><b>${esc(clientName)}</b> wants to access your documents.</p>
-${error ? `<p style="color:#b00">${esc(error)}</p>` : ''}
-<form method="post" action="/oauth/login">
-<input type="hidden" name="txn" value="${esc(txn)}">
-<p><label>Email<br><input name="email" type="email" autocomplete="username" required></label></p>
-<p><label>Password<br><input name="password" type="password" autocomplete="current-password" required></label></p>
-<button type="submit">Sign in</button></form></body></html>`;
-}
-
-export function createMcpAuthRoutes() {
+export function createMcpAuthRoutes({ allowedOrigins = [] } = {}) {
     const router = Router();
 
     router.get('/.well-known/oauth-authorization-server', (req, res) => {
@@ -138,33 +128,41 @@ export function createMcpAuthRoutes() {
                 resource: q.resource || RESOURCE,
             },
         });
-        res.set('Cache-Control', 'no-store').type('html').send(loginPage(txn, client.client_name));
+        res.set('Cache-Control', 'no-store').redirect(302, `${FRONTEND_URL}/mcp/authorize?txn=${encodeURIComponent(txn)}`);
     });
 
-    router.post('/oauth/login', form, async (req, res) => {
-        try {
-            const { txn, email, password } = req.body || {};
-            const tx = pending.get(txn);
-            if (!tx || tx.expiresAt < Date.now()) return res.status(400).send('Login expired, start again from your app');
-            if (typeof email !== 'string' || typeof password !== 'string' || !email || !password) {
-                return res.status(400).send('email and password are required');
-            }
+    // What the frontend page shows before the user decides. Reveals nothing but the client's own registration.
+    router.get('/oauth/txn', (req, res) => {
+        const tx = pending.get(String(req.query.txn || ''));
+        if (!tx || tx.expiresAt < Date.now()) return res.status(400).json({ error: 'Request expired, start again from your app' });
+        res.set('Cache-Control', 'no-store').json({
+            client_name: clients.get(tx.params.client_id)?.client_name || 'App',
+            redirect_host: new URL(tx.params.redirect_uri).host,
+        });
+    });
 
-            const user = await authenticateUser(email, password);
-            if (!user) {
-                const client = clients.get(tx.params.client_id);
-                return res.status(401).type('html').send(loginPage(txn, client?.client_name || 'App', 'Invalid email or password'));
-            }
+    // The txn is not a CSRF token (an attacker can start their own authorize and get a valid one), so
+    // this requires JSON (forces a CORS preflight) and an allowed Origin, plus the user's own session cookie.
+    const guardConsent = (req, res, next) => {
+        if (!req.is('application/json')) return res.status(415).json({ error: 'JSON required' });
+        if (!allowedOrigins.includes(req.headers.origin)) return res.status(403).json({ error: 'Origin not allowed' });
+        next();
+    };
+    router.post('/oauth/consent', guardConsent, requireAuth, (req, res) => {
+        const { txn, decision } = req.body || {};
+        const tx = pending.get(txn);
+        if (!tx || tx.expiresAt < Date.now()) return res.status(400).json({ error: 'Request expired, start again from your app' });
+        pending.delete(txn); // single-use: one decision per transaction
 
-            pending.delete(txn);
-            const code = crypto.randomBytes(32).toString('base64url');
-            codes.set(code, { ...tx.params, user, expiresAt: Date.now() + CODE_TTL_MS });
-            authLog.info({ email: user.email, client_id: tx.params.client_id }, 'MCP OAuth login');
-            res.redirect(302, redirectWith(tx.params.redirect_uri, { code, state: tx.params.state }));
-        } catch (err) {
-            authLog.error({ err: err.message }, 'MCP OAuth login error');
-            res.status(500).send('Login failed');
+        const user = req.user;
+        if (decision !== 'allow') {
+            authLog.info({ email: user.email, client_id: tx.params.client_id }, 'MCP OAuth consent denied');
+            return res.json({ redirect: redirectWith(tx.params.redirect_uri, { error: 'access_denied', error_description: 'The user denied the request', state: tx.params.state }) });
         }
+        const code = crypto.randomBytes(32).toString('base64url');
+        codes.set(code, { ...tx.params, user, expiresAt: Date.now() + CODE_TTL_MS });
+        authLog.info({ email: user.email, client_id: tx.params.client_id }, 'MCP OAuth consent allowed');
+        res.json({ redirect: redirectWith(tx.params.redirect_uri, { code, state: tx.params.state }) });
     });
 
     router.post('/oauth/token', form, (req, res) => {
