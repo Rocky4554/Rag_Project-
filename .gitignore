@@ -4,3 +4,5 @@ node_modules/
 dist/
 build/
 uploads/
+# local env dump with real keys
+env_example.md
