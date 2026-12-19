@@ -12,6 +12,7 @@ import { authLog } from '../../core/logger.js';
  *   GET  /oauth/authorize                          validates the request, then redirects to the frontend page
  *                                                  ${FRONTEND_URL}/mcp/authorize?txn=... (real login + Allow/Deny UI)
  *   GET  /oauth/txn?txn=                           client name + redirect host for that page to display
+ *   POST /oauth/agent-token                        web session cookie -> 15-min token for the Ask AI agent (aud = AGENT_RESOURCE)
  *   POST /oauth/consent                            JSON {txn, decision}, user from the web session cookie;
  *                                                  returns {redirect} (code on allow, access_denied on deny)
  *   POST /oauth/token                              code -> access token (PKCE verified)
@@ -26,6 +27,8 @@ const ISSUER = process.env.MCP_AUTH_ISSUER || `http://localhost:${PORT}`;
 const RESOURCE = process.env.MCP_RESOURCE_URL || 'http://localhost:8001/mcp';
 const FRONTEND_URL = (process.env.FRONTEND_URL || 'http://localhost:3000').replace(/\/$/, '');
 const SCOPE = 'rag';
+const AGENT_RESOURCE = process.env.AGENT_RESOURCE_URL || 'http://localhost:8787/agent';
+const AGENT_TOKEN_TTL_S = 15 * 60;
 const TOKEN_TTL_S = 3600;
 const CODE_TTL_MS = 5 * 60 * 1000;
 const TXN_TTL_MS = 10 * 60 * 1000;
@@ -184,6 +187,18 @@ export function createMcpAuthRoutes({ allowedOrigins = [] } = {}) {
         );
         // shortcut: no refresh tokens, clients re-run the login after 1h.
         res.set('Cache-Control', 'no-store').json({ access_token, token_type: 'Bearer', expires_in: TOKEN_TTL_S, scope: SCOPE });
+    });
+
+    // The Ask AI widget can't read the httpOnly session cookie, so it trades it for a short bearer token
+    // the agent Worker verifies through /oauth/introspect, exactly like an MCP token.
+    router.post('/oauth/agent-token', requireAuth, (req, res) => {
+        if (!allowedOrigins.includes(req.headers.origin)) return res.status(403).json({ error: 'Origin not allowed' });
+        const u = req.user;
+        const access_token = signAccessToken(
+            { id: u.id, email: u.email, name: u.name || '', aud: AGENT_RESOURCE, scope: SCOPE, client_id: 'answerflow-web' },
+            AGENT_TOKEN_TTL_S,
+        );
+        res.set('Cache-Control', 'no-store').json({ access_token, token_type: 'Bearer', expires_in: AGENT_TOKEN_TTL_S });
     });
 
     router.post('/oauth/introspect', form, (req, res) => {

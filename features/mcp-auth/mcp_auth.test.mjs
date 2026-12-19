@@ -86,6 +86,13 @@ try {
     const info = await (await post('/oauth/introspect', { token: mcp }, SECRET)).json();
     assert.deepEqual([info.active, info.sub, info.aud], [true, 'u1', 'http://localhost:8001/mcp']);
     assert.equal((await (await post('/oauth/introspect', { token: 'garbage' }, SECRET)).json()).active, false);
+
+    // Ask AI widget: session cookie -> short agent token that introspects with the agent audience
+    assert.equal((await post('/oauth/agent-token', {}, { Origin: ORIGIN })).status, 401, 'agent-token needs a session');
+    assert.equal((await post('/oauth/agent-token', {}, { ...session, Origin: 'http://evil.example' })).status, 403, 'agent-token foreign origin');
+    const agentTok = await (await post('/oauth/agent-token', {}, session)).json();
+    const agentInfo = await (await post('/oauth/introspect', { token: agentTok.access_token }, SECRET)).json();
+    assert.deepEqual([agentInfo.active, agentInfo.sub, agentInfo.aud, agentTok.expires_in], [true, 'u1', 'http://localhost:8787/agent', 900]);
     console.log('mcp_auth: all checks passed');
 } finally {
     server.close();
