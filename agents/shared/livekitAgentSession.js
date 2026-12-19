@@ -1,6 +1,11 @@
 /**
  * livekitAgentSession.js — Modern LiveKit Agents v1.x Voice Pipeline
  *
+ * NOT INSTALLED: @livekit/agents and its plugins are left out of package.json on purpose
+ * (they add ~260 MB, mostly OpenTelemetry + ffmpeg, and slow Render builds). Nothing imports
+ * this file yet. To use it, run it as its own service, not inside server.js:
+ *   npm i @livekit/agents @livekit/agents-plugin-deepgram @livekit/agents-plugin-openai @livekit/agents-plugin-silero
+ *
  * This is the NEW standard way to build voice agents using LiveKit's
  * official Agents SDK (`@livekit/agents` v1.x).
  *

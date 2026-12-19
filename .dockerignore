@@ -7,7 +7,6 @@ node_modules
 uploads
 dev_docs
 scripts
-assets/tts
 *.md
 .gitignore
 .dockerignore
