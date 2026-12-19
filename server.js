@@ -232,7 +232,8 @@ async function startServer() {
     // ── Routes with rate limiters ────────────────────────────────
     const deps = { sessionCache, activeAgents, activeVoiceAgents: activeConversationalAgents, clientReadyResolvers, io, upload, interviewAgent };
 
-    app.use('/oauth', authLimiter);
+    // Introspection is secret-protected and every MCP/agent request calls it from Cloudflare's shared IPs: don't count it.
+    app.use('/oauth', (req, res, next) => (req.path === '/introspect' ? next() : authLimiter(req, res, next)));
     app.use(createMcpAuthRoutes({ allowedOrigins }));
 
     app.use('/api/auth', authLimiter);

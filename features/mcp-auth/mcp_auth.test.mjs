@@ -93,6 +93,8 @@ try {
     const agentTok = await (await post('/oauth/agent-token', {}, session)).json();
     const agentInfo = await (await post('/oauth/introspect', { token: agentTok.access_token }, SECRET)).json();
     assert.deepEqual([agentInfo.active, agentInfo.sub, agentInfo.aud, agentTok.expires_in], [true, 'u1', 'http://localhost:8787/agent', 900]);
+    assert.equal((await post('/oauth/agent-token', {}, { Cookie: 'access_token=' + agentTok.access_token, Origin: ORIGIN })).status, 401, 'agent token cannot mint another');
+    assert.equal((await post('/oauth/agent-token', {}, { Cookie: 'access_token=' + mcp, Origin: ORIGIN })).status, 401, 'MCP token cannot mint an agent token');
     console.log('mcp_auth: all checks passed');
 } finally {
     server.close();

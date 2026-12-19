@@ -191,9 +191,12 @@ export function createMcpAuthRoutes({ allowedOrigins = [] } = {}) {
 
     // The Ask AI widget can't read the httpOnly session cookie, so it trades it for a short bearer token
     // the agent Worker verifies through /oauth/introspect, exactly like an MCP token.
-    router.post('/oauth/agent-token', requireAuth, (req, res) => {
+    router.post('/oauth/agent-token', (req, res) => {
         if (!allowedOrigins.includes(req.headers.origin)) return res.status(403).json({ error: 'Origin not allowed' });
-        const u = req.user;
+        let u;
+        try { u = verifyToken(String(req.cookies?.access_token || '')); } catch { return res.status(401).json({ error: 'Not authenticated' }); }
+        // Only a real web session may mint: agent/MCP tokens (they carry aud) can't renew themselves forever.
+        if (u.aud) return res.status(401).json({ error: 'Not authenticated' });
         const access_token = signAccessToken(
             { id: u.id, email: u.email, name: u.name || '', aud: AGENT_RESOURCE, scope: SCOPE, client_id: 'answerflow-web' },
             AGENT_TOKEN_TTL_S,
