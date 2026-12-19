@@ -219,7 +219,10 @@ async function startServer() {
     serverLog.info({ mode: useDeepAgent ? 'deep' : 'classic' }, 'Initializing interview agent...');
     let interviewAgent;
     try {
-        interviewAgent = await agentFactory();
+        // A hung Postgres connect must not stop listen(): Render kills a deploy that opens no port.
+        const timeout = new Promise((_, reject) =>
+            setTimeout(() => reject(new Error('PostgresSaver setup timed out after 20s')), 20000).unref());
+        interviewAgent = await Promise.race([agentFactory(), timeout]);
         serverLog.info({ mode: useDeepAgent ? 'deep' : 'classic' }, 'Interview agent ready (PostgresSaver)');
     } catch (err) {
         serverLog.warn({ err: err.message }, 'PostgresSaver failed, using no checkpointer');
