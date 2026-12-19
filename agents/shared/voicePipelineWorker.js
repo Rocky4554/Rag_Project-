@@ -21,10 +21,10 @@ import { Room, LocalAudioTrack, RoomEvent, TrackSource, TrackKind, AudioStream }
 import { AccessToken } from "livekit-server-sdk";
 import dotenv from "dotenv";
 
-import { DeepgramSTT } from "../interview/stt.js";
+import { DeepgramSTT } from "./stt.js";
 import { AudioPublisher } from "./audioPublisher.js";
-import { generatePCM, generatePCMPipelined, getSpeechMarks, estimateWordTimings } from "../interview/tts.js";
-import { agentLog } from "../../lib/logger.js";
+import { generatePCM, generatePCMPipelined, getSpeechMarks, estimateWordTimings } from "./tts.js";
+import { agentLog } from "../../core/logger.js";
 
 dotenv.config();
 

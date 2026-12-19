@@ -56,4 +56,4 @@ Common tools (names may vary slightly — discover with `ToolSearch query:"supab
   Its `user_id` FK to `auth.users` does NOT match app user IDs; the app passes
   `null` for it. Drop `active_interviews_user_id_fkey` if you want app user IDs.
 - `documents`, `chat_messages`, `interview_results`, `quiz_results`,
-  `activities` — core app tables (see `lib/db.js` for the access layer).
+  `activities` — core app tables (see `core/db.js` for the access layer).

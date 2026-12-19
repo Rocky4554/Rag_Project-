@@ -77,7 +77,7 @@ import * as silero from '@livekit/agents-plugin-silero';
 // import * as google from '@livekit/agents-plugin-google';
 
 import { AccessToken } from 'livekit-server-sdk';
-import { agentLog } from '../../lib/logger.js';
+import { agentLog } from '../../core/logger.js';
 
 // ═══════════════════════════════════════════════════════════════════
 // CONFIGURATION — Select providers via env vars

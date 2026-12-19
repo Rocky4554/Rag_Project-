@@ -1,6 +1,6 @@
 # MCP access (OAuth 2.1)
 
-rag_project is the OAuth authorization server for the AnswerFlow MCP server. Code: `mcp_auth/`.
+rag_project is the OAuth authorization server for the AnswerFlow MCP server. Code: `features/mcp-auth/`.
 
 - Dynamic client registration, auth code + PKCE; the user signs in with their normal AnswerFlow login.
 - Access tokens are rag_project JWTs. The MCP server sends them back as the `access_token` cookie, so `requireAuth` sees the real user (no shared service account).
@@ -20,4 +20,4 @@ rag_project is the OAuth authorization server for the AnswerFlow MCP server. Cod
 - `mcp-oauth/` — Python reference server (local).
 - `mcp-worker/` — Cloudflare Workers port, the one to deploy. Steps in its README.
 
-Tests: `node --test mcp_auth/mcp_auth.test.mjs`.
+Tests: `node --test features/mcp-auth/mcp_auth.test.mjs`.

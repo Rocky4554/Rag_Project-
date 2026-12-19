@@ -1,5 +1,5 @@
 import { AudioSource, AudioFrame } from "@livekit/rtc-node";
-import { agentLog } from "../../lib/logger.js";
+import { agentLog } from "../../core/logger.js";
 
 // LiveKit requires PCM audio pushed as AudioFrame objects in 10ms chunks.
 //

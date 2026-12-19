@@ -8,7 +8,7 @@
 import { llm } from '@livekit/agents';
 import { z } from 'zod';
 import { LiveKitAgentSession, generateClientToken } from './livekitAgentSession.js';
-import { toLiveKit } from '../../lib/tools/adapters/livekit.js';
+import { toLiveKit } from '../tools/adapters/livekit.js';
 
 // ═══════════════════════════════════════════════════════════════════
 // EXAMPLE 1: Simple Voice Chat (no tools, no RAG)
@@ -40,7 +40,7 @@ async function example_ragVoiceAgent(sessionId, sessionCache, io) {
 Use the search_pdf tool to find information from the document when needed.
 Keep responses concise — 1 to 3 sentences for voice.`,
         greeting: `Hello! I've loaded your document. Ask me anything about it!`,
-        // Tools come from the shared registry (lib/tools/registry.js) — the same
+        // Tools come from the shared registry (agents/tools/registry.js) — the same
         // definitions the Gemini Live worker uses. Pass a function so the session
         // entry is resolved per call, not captured at construction time.
         // web_search is included here because this session's LLM (OpenAI/Groq via

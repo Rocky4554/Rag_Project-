@@ -9,72 +9,44 @@ RAG-powered AI Voice Interview Platform. Users upload PDFs, the system builds a 
 ## Commands
 
 ```bash
-# Start the server (Express + Socket.io on PORT=3000)
-node server.js
-
-# Run CLI entry point
-node index.js
-
-# Start LiveKit voice agent worker
-node agent/agent.js
+npm start                                          # Express + Socket.io on $PORT (Render sets it)
+npm run dev                                        # same, with nodemon
+node --test features/mcp-auth/mcp_auth.test.mjs   # MCP OAuth tests
 ```
 
-There are no build steps, linting, or test commands configured.
+No build or lint step. Deployed on Render from the Dockerfile; every push to main redeploys.
 
 ## Project Structure
 
+Code is grouped by feature. A feature folder holds its routes and its own logic; shared pieces live in `core/` (app plumbing) or `agents/` (agent building blocks).
+
 ```
-server.js                         # Express app setup, Socket.io, route mounting
-index.js                          # CLI entry point
-
-routes/
-  auth.js                         # POST /api/auth/signup, login, refresh, GET profile
-  upload.js                       # POST /api/upload
-  chat.js                         # POST /api/chat, GET /api/chat/history/:sessionId
-  quiz.js                         # POST /api/quiz
-  summary.js                      # POST /api/summary
-  interview.js                    # POST /api/interview/start
-  tokens.js                       # POST /api/livekit/token, GET /api/deepgram/token
-  history.js                      # GET /api/history/documents, interviews, quizzes, activity
-
-middleware/
-  auth.js                         # requireAuth + optionalAuth (Supabase JWT)
-
-lib/
-  supabase.js                     # Supabase client (admin + per-user factory)
-  db.js                           # DB helpers (documents, chat, interviews, quizzes, activity)
-  llm.js                          # LLM factory with fallback chain (cross-cutting)
-  embeddings.js                   # Gemini embedding model (cross-cutting)
-  pipeline/                       # Document processing chain
-    pdfLoader.js                  # PDF text extraction
-    textSplitter.js               # Text chunking
-    vectorStore.js                # Qdrant + embedding cache
-    rag.js                        # RAG query logic
-  interview/                      # Interview engine
-    interviewAgent.js             # LangGraph state machine (8 nodes)
-    quizGenerator.js              # Quiz generation from vector store
-    summarizer.js                 # Document summarization
-  tts/                            # Text-to-speech
-    index.js                      # Provider registry
-    speechToAudio.js              # Re-export (entry point for app code)
-    providers/
-      pollyProvider.js
-      kokoroProvider.js
-
-agent/                            # LiveKit voice agent worker
-  agent.js                        # InterviewAgentWorker (main worker)
-  audioPublisher.js               # Pushes PCM frames to LiveKit
-  sessionBridge.js                # Bridges audio events to LangGraph
-  stt.js                          # Deepgram STT via WebSocket
-  tts.js                          # AWS Polly TTS (PCM for LiveKit)
-
-scripts/                          # Utility & test scripts
-public/                           # Frontend (single-file app)
-assets/tts/                       # Cached TTS phrase MP3s
-dev_docs/                         # Developer documentation
-supabase/
-  schema.sql                      # SQL migration for all Supabase tables + RLS
+server.js                 # app setup, Socket.io, mounts every feature's router
+core/                     # shared app plumbing, no feature logic
+  db.js supabase.js       # Supabase client + DB helpers
+  llm.js embeddings.js    # LLM fallback chain, embeddings
+  logger.js env.js jwt.js email.js validation.js sessionRestore.js authenticateUser.js
+  middleware/auth.js      # requireAuth / optionalAuth
+  tts/                    # text-to-speech provider registry (polly, kokoro, gemini)
+agents/                   # building blocks for any agent
+  tools/                  # ONE tool registry + adapters (gemini, langchain, livekit)
+  shared/                 # voice pipeline: LiveKit worker base, Deepgram STT, PCM TTS, audio publisher
+features/
+  auth/                   # signup, login, refresh, profile
+  mcp-auth/               # OAuth 2.1 server for the MCP server (see dev_docs/mcp_oauth.md)
+  documents/              # upload + session routes, pipeline/ (pdf, chunking, Qdrant, BM25, hybrid retrieval, RAG)
+  chat/ quiz/ summary/ history/
+  interview/              # routes, LangGraph agents (classic + deep), voice/ (LiveKit interview worker)
+  voice/                  # conversational voice AI (Gemini Live) + LiveKit/Deepgram token routes
+scripts/  public/  assets/tts/  supabase/  dev_docs/
 ```
+
+### Adding a feature or an agent
+
+1. Create `features/<name>/` with `<name>.routes.js` exporting `create<Name>Routes(deps)` (returns an Express Router), and mount it in `server.js`.
+2. Give an agent tools by registering them once in `agents/tools/registry.js`; the adapters expose them to Gemini, LangChain and LiveKit.
+3. Load heavy SDKs inside the handler with `await import(...)`, not at the top of the file, so server boot stays fast on Render free.
+4. Long-running or heavy agents (e.g. `agents/shared/livekitAgentSession.js`, which needs `@livekit/agents`) belong in a separate Render worker, not in `server.js`.
 
 ## Architecture
 
@@ -90,28 +62,27 @@ PDF Upload → text extraction (pdf-parse) → chunking (900 chars, 150 overlap)
 
 Groq (llama-3.3-70b) → OpenRouter (llama-3.3-70b) → Gemini (gemini-2.5-flash). Factory in `lib/llm.js`.
 
-### LangGraph Interview State Machine (`lib/interview/interviewAgent.js`)
+### LangGraph Interview State Machine (`features/interview/interviewAgent.js`)
 
 8-node graph: `planCurriculum → processAnswer → handleEdgeCase → prefetchContext + adaptDifficulty (parallel) → updateSummary → generateQuestion → generateFinalReport`. State has ~20 channels tracking curriculum, scores, difficulty, follow-ups, and struggle streaks.
 
 ### Real-Time Voice Path
 
 ```
-Browser mic → LiveKit WebRTC → agent/agent.js (InterviewAgentWorker)
-  → agent/stt.js (Deepgram nova-3 via WebSocket) → transcript
-  → agent/sessionBridge.js → LangGraph state machine
-  → LLM generates response → agent/tts.js (Polly PCM)
-  → agent/audioPublisher.js (10ms PCM chunks) → LiveKit → browser audio
+Browser mic → LiveKit WebRTC → features/interview/voice/worker.js (InterviewAgentWorker)
+  → agents/shared/stt.js (Deepgram nova-3 via WebSocket) → transcript
+  → features/interview/voice/sessionBridge.js → LangGraph state machine
+  → LLM generates response → agents/shared/tts.js (PCM)
+  → agents/shared/audioPublisher.js (10ms PCM chunks) → LiveKit → browser audio
 ```
 
 ### Key Modules
 
-- **`server.js`** — Express app setup, Socket.io events, mounts route files. Async `startServer()` initializes PostgresSaver checkpointer before mounting routes. Holds in-memory `sessionCache` (vectorStore, docs) with persistent data in Supabase.
-- **`routes/`** — Each file exports a factory function receiving shared deps (sessionCache, io, etc.) and returning an Express Router.
-- **`lib/pipeline/rag.js`** — RAG query: prepends last 3 chat pairs, retrieves top 3 chunks from Qdrant, invokes LLM.
-- **`lib/pipeline/vectorStore.js`** — Qdrant integration with SHA256-based embedding cache (`.cache/embedding-cache.json`). Batches of 20, 250ms inter-batch delay, 3 retries with backoff.
-- **`lib/tts/index.js`** — Provider registry. `TTS_PROVIDER` env var selects polly or kokoro. App code imports from `lib/tts/speechToAudio.js`.
-- **`agent/`** — LiveKit worker components. `agent.js` is the main worker; `sessionBridge.js` bridges real-time audio events to the LangGraph graph.
+- **`server.js`** — Express app setup, Socket.io events, mounts feature routers. `startServer()` sets up the PostgresSaver checkpointer (capped at 20s, then runs without one) before listening. Holds in-memory `sessionCache` (vectorStore, docs) with persistent data in Supabase.
+- **`features/*/*.routes.js`** — Each exports a factory receiving shared deps (sessionCache, io, etc.) and returning an Express Router.
+- **`features/documents/pipeline/rag.js`** — RAG query: prepends last 3 chat pairs, retrieves top 3 chunks from Qdrant, invokes LLM.
+- **`features/documents/pipeline/vectorStore.js`** — Qdrant integration with SHA256-based embedding cache (`.cache/embedding-cache.json`). Batches of 20, 250ms inter-batch delay, 3 retries with backoff.
+- **`core/tts/index.js`** — Provider registry. `TTS_PROVIDER` selects the provider. App code imports from `core/tts/speechToAudio.js`.
 
 ### Persistence Layer
 
