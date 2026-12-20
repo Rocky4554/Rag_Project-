@@ -6,6 +6,8 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 RAG-powered AI Voice Interview Platform. Users upload PDFs, the system builds a vector store, then conducts adaptive voice interviews over WebRTC using a LangGraph state machine.
 
+Recent work (MCP OAuth, Render fixes, restructure, Ask AI) and open items: `dev_docs/project_history.md`.
+
 ## Commands
 
 ```bash
