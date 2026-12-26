@@ -9,11 +9,30 @@ export function signAccessToken(payload, expiresIn = ACCESS_EXPIRY) {
 }
 
 export function signRefreshToken(payload) {
-    return jwt.sign(payload, SECRET, { expiresIn: REFRESH_EXPIRY });
+    return jwt.sign({ ...payload, type: 'refresh' }, SECRET, { expiresIn: REFRESH_EXPIRY });
 }
 
 export function verifyToken(token) {
-    return jwt.verify(token, SECRET);
+    const decoded = jwt.verify(token, SECRET);
+    if (decoded.type === 'refresh') throw new Error('Refresh token used as access token');
+    return decoded;
+}
+
+export function verifyRefreshToken(token) {
+    const decoded = jwt.verify(token, SECRET);
+    if (decoded.type !== 'refresh') throw new Error('Not a refresh token');
+    return decoded;
+}
+
+// Separate key, so a reset token can never pass as a login token.
+const RESET_SECRET = `${SECRET}:password-reset`;
+
+export function signResetToken(resetId, userId) {
+    return jwt.sign({ resetId, userId }, RESET_SECRET, { expiresIn: '10m' });
+}
+
+export function verifyResetToken(token) {
+    return jwt.verify(token, RESET_SECRET);
 }
 
 /** Cookie options for httpOnly secure cookies */

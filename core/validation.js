@@ -55,8 +55,7 @@ export const authVerifyOtpSchema = z.object({
 });
 
 export const authResetPasswordSchema = z.object({
-    email: z.string().email('Invalid email'),
-    otp: z.string().length(6, 'OTP must be 6 digits'),
+    resetToken: z.string().min(1, 'Reset token is required'),
     newPassword: z.string().min(6, 'Password must be at least 6 characters')
 });
 

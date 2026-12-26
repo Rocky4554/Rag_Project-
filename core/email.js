@@ -1,3 +1,4 @@
+import { randomInt } from 'node:crypto';
 import nodemailer from 'nodemailer';
 import dotenv from 'dotenv';
 dotenv.config();
@@ -82,5 +83,5 @@ export async function sendOTPEmail(toEmail, otp, userName) {
  * Generate a 6-digit OTP
  */
 export function generateOTP() {
-    return Math.floor(100000 + Math.random() * 900000).toString();
+    return randomInt(100000, 1000000).toString();
 }
